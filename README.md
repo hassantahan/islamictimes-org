@@ -1,6 +1,6 @@
 # Islamic Times Web App
 
-Flask web app for prayer times, Qibla direction, and crescent visibility using the `islamic_times` Python package.
+Flask web app for prayer times, Qibla direction, crescent visibility, and the 2027 Hijrī observance calendar.
 
 ## Run locally
 
@@ -29,6 +29,41 @@ requirements. A source installation needs a C compiler.
 - The daily schedule defaults to Toronto. The map uses coordinates rounded to two decimal places. OpenStreetMap receives tile requests and the site's origin. The location picker offers a city, coordinates, or device location.
 - City search runs in the browser using a bundled [GeoNames index](static/data/CITIES-LICENSE.md).
 
+## Islamic Calendar 2027
+
+**Calendar** offers Gregorian and Hijrī views, using precomputed visibility for one-degree
+location cells and the chosen scholar. **Subscribe (.ics)** gives a URL for that
+selection. The subscription shows updates when the calendar app refreshes.
+A downloaded copy is a snapshot.
+
+Record applicable announcements in `webapp/data/observances/confirmations.json`. Each
+entry declares the first daytime date, source, UTC announcement time, scholar, and
+the cell IDs covered. The last number in a subscription URL is its location cell.
+Keep earlier entries and use a unique increasing revision for each new announcement.
+A later revision for the same scholar, Hijrī month, and cell takes precedence.
+For example, this is the shape of a fictional record:
+
+```json
+{
+  "scholar": "sistani",
+  "year": 1449,
+  "month": 2,
+  "start": "2027-07-05",
+  "source": "https://example.org/simulated-announcement",
+  "revision": 1,
+  "announcedAt": "2027-07-04T23:30:00Z",
+  "cells": [47980]
+}
+```
+
+Merge the updated list to deploy verified announcements. The website and feed both
+read that list and recalculate subsequent projected dates from the confirmed start.
+The feed keeps the subscription URL and event IDs when Gregorian dates move.
+
+`scripts/pack_observance_windows.py` packages the preview's precomputed visibility
+windows for the website. The event catalogue and geographic confirmation scope are
+kept in the website repository.
+
 ## Application structure
 
 - `app.py` starts Flask. `webapp/routes/` defines the endpoints and `webapp/services/` connects them to the calculations and maps.
@@ -44,7 +79,7 @@ requirements. A source installation needs a C compiler.
 - `GET /maps_index`
 
 `POST /generate_map` is retired because the site uses precomputed maps.
-Prayer Calendar routes are disabled in the public app.
+The daily prayer schedule export remains an internal feature.
 
 ### Tests
 

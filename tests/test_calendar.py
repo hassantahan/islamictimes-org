@@ -21,17 +21,17 @@ class CalendarTests(unittest.TestCase):
             "profile": {"name": "Neighbourhood mosque", "offset_minutes": {"fajr": -90, "isha": 120}},
         }
 
-    def test_public_app_does_not_expose_calendar(self):
+    def test_public_app_keeps_prayer_calendar_private(self):
         public_client = app.test_client()
-        self.assertEqual(public_client.get("/calendar").status_code, 404)
+        self.assertEqual(public_client.get("/prayer-calendar").status_code, 404)
         for path in ("/calendar/schedule", "/calendar/export/ics", "/calendar/export/csv"):
             with self.subTest(path=path):
                 self.assertEqual(public_client.post(path, json=self.settings).status_code, 404)
-        self.assertNotIn('href="/calendar"', public_client.get("/").get_data(as_text=True))
+        self.assertNotIn('href="/prayer-calendar"', public_client.get("/").get_data(as_text=True))
 
     def test_pages_render_without_cookies_or_external_application_scripts(self):
         pages = (
-            ("/", "Prayer Times"), ("/calendar", "Prayer Calendar"),
+            ("/", "Prayer Times"), ("/prayer-calendar", "Prayer Calendar"),
             ("/visibilities", "Crescent Visibility"), ("/methodology", "Methodology"),
         )
         for url, title in pages:
