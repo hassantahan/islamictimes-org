@@ -13,7 +13,7 @@ from webapp.validators import require_json_object
 calendar_bp = Blueprint("calendar", __name__)
 
 
-@calendar_bp.get("/calendar")
+@calendar_bp.get("/prayer-calendar")
 def calendar_page():
     return render_template("calendar.html", **prayer_presets())
 

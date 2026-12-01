@@ -1,0 +1,33 @@
+{
+  "hijriMonths": [
+    "Muḥarram",
+    "Ṣafar",
+    "Rabīʿ al-Awwal",
+    "Rabīʿ al-Ākhir",
+    "Jumādā al-Ūlā",
+    "Jumādā al-Ākhirah",
+    "Rajab",
+    "Shaʿbān",
+    "Ramaḍān",
+    "Shawwāl",
+    "Dhū al-Qaʿdah",
+    "Dhū al-Ḥijjah"
+  ],
+  "seeds": {
+    "sistani": {
+      "start": "2026-11-12",
+      "note": "The North American council’s published date for Toronto.",
+      "url": "https://www.imams.us/news/the-crescent-moon-of-the-month-of-jumada-al-akhira-1448-a-h/"
+    },
+    "khamenei": {
+      "start": "2026-11-12",
+      "note": "A back-calculated local evening forecast. The models disagreed on November 10.",
+      "url": null
+    },
+    "fadlallah": {
+      "start": "2026-11-10",
+      "note": "Bayynat’s published shared-night date, applied to Toronto.",
+      "url": "https://www.bayynat.org.lb/article/news/57327/tuesday-is-the-first-day-of-jumada-ll-1448-ah/en"
+    }
+  }
+}

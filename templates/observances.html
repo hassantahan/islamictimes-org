@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% from "_forms.html" import location_fields %}
+{% block title %}Islamic Calendar 2027 · Islamic Times{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/observances.css') }}">{% endblock %}
+{% block body_attributes %} class="observance-page"{% endblock %}
+{% block content %}
+  <div class="masthead">
+    <h1>Islamic Calendar <em>2027</em></h1>
+    <button type="button" class="location-button" id="open-location" aria-haspopup="dialog" aria-label="Change location, Toronto, Canada">
+      <span id="location-name" class="control-label">Toronto, Canada</span><span class="location-chevron" aria-hidden="true"></span>
+    </button>
+  </div>
+  <section class="toolbar" aria-label="Calendar settings">
+    <div class="ruling-control">
+      <span id="ruling-label">Moon-sighting ruling</span>
+      <div class="segments scholars" role="group" aria-labelledby="ruling-label">
+        <button type="button" data-scholar="sistani" aria-pressed="true"><span class="control-label">Sīstānī</span></button>
+        <button type="button" data-scholar="khamenei" aria-pressed="false"><span class="control-label">Khāmeneʾī</span></button>
+        <button type="button" data-scholar="fadlallah" aria-pressed="false"><span class="control-label">Faḍlallāh</span></button>
+      </div>
+    </div>
+    <div class="view-controls">
+      <div class="segments view-switch" role="group" aria-label="Calendar view">
+        <button type="button" data-view="month" aria-pressed="true"><span class="control-label">Month</span></button>
+        <button type="button" data-view="year" aria-pressed="false"><span class="control-label">Year</span></button>
+      </div>
+      <details id="notable-menu" class="notable-menu">
+        <summary><span class="notable-symbol" aria-hidden="true">✦</span><span class="control-label">Notable dates</span></summary>
+        <div class="notable-panel">
+          <ul id="notable-dates"></ul>
+        </div>
+      </details>
+    </div>
+  </section>
+  <span id="ruling-status" class="sr-only" role="status"></span>
+  <span id="month-status" class="sr-only" role="status"></span>
+  <p id="coverage-note" class="coverage-note" role="status" hidden></p>
+
+  <section id="month-view" class="calendar" aria-label="Monthly calendar">
+    <div class="calendar-head">
+      <nav class="month-navigation" aria-label="Calendar months">
+        <div class="stepper">
+          <button type="button" id="previous-month" aria-label="Previous month" title="Previous month"></button>
+          <button type="button" id="next-month" aria-label="Next month" title="Next month"></button>
+        </div>
+        <details id="month-picker" class="month-picker">
+          <summary id="month-title"><span id="primary-month"></span></summary>
+          <div class="month-palette"><p class="month-palette-label">Jump to month</p><div id="month-choices" class="month-choices"></div></div>
+        </details>
+      </nav>
+      <p id="secondary-dates" class="secondary-dates"></p>
+      <div id="month-basis-slot" class="calendar-basis-slot">
+        <div id="calendar-basis" class="segments calendar-basis" role="group" aria-label="Calendar system">
+          <button type="button" data-basis="gregorian" aria-pressed="true"><span class="control-label">Gregorian</span></button>
+          <button type="button" data-basis="hijri" aria-pressed="false"><span class="control-label">Hijrī</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="calendar-grid" id="calendar-grid"></div>
+    <section id="month-agenda" class="month-agenda" aria-labelledby="month-agenda-title">
+      <h2 id="month-agenda-title">This month’s observances</h2>
+      <div id="month-agenda-events"></div>
+    </section>
+  </section>
+
+  <section id="year-view" aria-label="Year overview" hidden>
+    <div class="year-navigation-bar">
+      <nav class="year-navigation" id="year-navigation" aria-label="Jump to a month in the year overview"></nav>
+      <div id="year-basis-slot" class="calendar-basis-slot"></div>
+    </div>
+    <div id="year-grid" class="year-agenda"></div>
+  </section>
+  <div class="observance-actions">
+    <button type="button" id="subscribe-button" hidden>Subscribe (.ics)</button>
+    <button type="button" id="about-button">About these dates</button>
+  </div>
+
+<aside id="date-note" class="context-note" tabindex="-1" aria-labelledby="note-title" hidden>
+  <header class="note-head">
+    <div><h2 id="note-title"></h2><p id="note-subtitle" hidden></p></div>
+    <button class="note-close" type="button" id="close-note" aria-label="Close note">×</button>
+  </header>
+  <div id="note-content"></div>
+</aside>
+<dialog class="dialog location-dialog" id="location-dialog" aria-labelledby="location-title">
+  <div class="dialog-heading">
+    <h2 id="location-title">Location</h2>
+    <button class="icon-button dialog-close" type="button" id="close-location" aria-label="Close location">×</button>
+  </div>
+  <form id="location-form">
+    <div class="location-fields">{{ location_fields(map_link=false) }}</div>
+    <p class="small muted status" id="observance-location-error" role="status"></p>
+    <div class="location-actions"><button class="button button-primary" type="submit">OK</button></div>
+  </form>
+</dialog>
+<dialog id="subscribe-dialog" class="observance-dialog" aria-labelledby="subscribe-title">
+  <header class="dialog-head">
+    <h2 id="subscribe-title">Subscribe to calendar</h2>
+    <button type="button" class="dialog-close" aria-label="Close">×</button>
+  </header>
+  <div class="dialog-body">
+    <p id="subscribe-scope"></p>
+    <p>Add this URL as a subscription in your calendar app. Events update when the app refreshes.</p>
+    <label for="subscribe-url">Calendar URL</label>
+    <div class="subscribe-url-row">
+      <input id="subscribe-url" type="url" readonly spellcheck="false">
+      <button type="button" id="copy-subscription" class="button button-subtle">Copy</button>
+    </div>
+    <p id="copy-status" role="status"></p>
+    <p><a id="download-subscription" download>Download a one-time copy</a></p>
+  </div>
+</dialog>
+
+<dialog id="about-dialog" class="observance-dialog" aria-labelledby="about-title">
+  <div class="dialog-head">
+    <h2 id="about-title">About these dates</h2>
+    <button class="dialog-close" type="button" aria-label="Close date information">×</button>
+  </div>
+  <div id="about-content" class="dialog-body"></div>
+</dialog>
+<noscript><p>Enable JavaScript to view the calendar.</p></noscript>
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="forecast-data">{{ snapshot | tojson }}</script>
+<script type="module" src="{{ url_for('static', filename='js/observances.js') }}"></script>
+{% endblock %}
