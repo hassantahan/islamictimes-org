@@ -1,7 +1,10 @@
 import { onBackdropClick } from "./dialog.js";
 
 const STORAGE_KEY = "islamic-times.preferences.v1";
-const DEFAULTS = { theme: "traditional", clock: "24", showTimeline: true, city: "", daily: null, calendar: null, profiles: [] };
+const DEFAULTS = {
+  theme: "traditional", clock: "24", showTimeline: true, locationPriority: "device",
+  city: "", daily: null, calendar: null, profiles: [],
+};
 
 function readSaved() {
   try {
@@ -17,6 +20,7 @@ function normalize(values) {
     theme: ["traditional", "system", "light", "dark"].includes(values.theme) ? values.theme : DEFAULTS.theme,
     clock: values.clock === "12" ? "12" : "24",
     showTimeline: typeof values.showTimeline === "boolean" ? values.showTimeline : DEFAULTS.showTimeline,
+    locationPriority: values.locationPriority === "city" ? "city" : DEFAULTS.locationPriority,
     city: typeof values.city === "string" || (values.city && typeof values.city === "object") ? values.city : "",
     daily: values.daily ?? null,
     calendar: values.calendar ?? null,
@@ -66,6 +70,7 @@ const theme = document.getElementById("preference-theme");
 const clock = document.getElementById("preference-clock");
 const timeline = document.getElementById("preference-timeline");
 const remember = document.getElementById("preferences-enabled");
+const locationPriority = document.getElementById("preference-location-priority");
 const status = document.getElementById("preference-status");
 const clear = document.getElementById("clear-preferences");
 let storageError = false;
@@ -80,6 +85,8 @@ function render() {
   clock.value = preferences.clock;
   if (timeline) timeline.checked = preferences.showTimeline;
   remember.checked = enabled;
+  document.getElementById("location-priority-setting").hidden = !enabled;
+  locationPriority.value = preferences.locationPriority;
   clear.hidden = !enabled;
 }
 
@@ -115,6 +122,7 @@ document.addEventListener("preferenceschange", render);
 theme.addEventListener("change", () => updatePreferences({ theme: theme.value }));
 clock.addEventListener("change", () => updatePreferences({ clock: clock.value }));
 timeline?.addEventListener("change", () => updatePreferences({ showTimeline: timeline.checked }));
+locationPriority.addEventListener("change", () => updatePreferences({ locationPriority: locationPriority.value }));
 remember.addEventListener("change", () => {
   if (!remember.checked) {
     stopSaving(false);

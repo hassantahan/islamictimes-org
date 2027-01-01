@@ -1,4 +1,4 @@
-import { rememberCity, setupLocation } from "./shared/location.js";
+import { defaultLocation, rememberCity, setupLocation } from "./shared/location.js";
 import { setupDatePicker } from "./shared/date-picker.js";
 import { highlightDayGauge, renderDayGauge } from "./shared/day-gauge.js";
 import { onBackdropClick } from "./shared/dialog.js";
@@ -10,7 +10,7 @@ const locationControls = byId("daily-location");
 const locationDialog = byId("location-dialog");
 const locationForm = byId("daily-location-form");
 const settingsDialog = byId("preferences");
-const locationFields = setupLocation(locationControls, "toronto");
+const locationFields = setupLocation(locationControls);
 const calculation = byId("daily-calculation");
 const dateButton = byId("open-date-picker");
 const method = byId("daily-method");
@@ -27,7 +27,8 @@ const solarLabels = { sunrise: "Sunrise", sunset: "Sunset", midnight: "Midnight"
 const mapFrame = byId("daily-map-frame");
 const prayerCutoffs = { fajr: "sunrise", zuhr: "sunset", asr: "sunset", maghrib: "midnight", isha: "midnight" };
 
-let location = locationFields.read();
+let location;
+let saveOnLoad = false;
 let result;
 let selectedDate;
 let calculationTimer;
@@ -49,7 +50,7 @@ function applySettings(settings) {
   applySelect(midnight, settings?.midnight_type === "preset" ? "" : settings?.midnight_type ?? "");
   angles.apply(settings);
   applySelect(eveningModel, settings?.western_redness_model ?? "seasonal");
-  fajrEnd.value = location.city && settings?.fajrEndCity === location.city ? settings.fajr_fadilah_end_degrees ?? "" : "";
+  fajrEnd.value = location?.city && settings?.fajrEndCity === location.city ? settings.fajr_fadilah_end_degrees ?? "" : "";
   syncCalculationOptions();
 }
 
@@ -298,8 +299,7 @@ function renderDaily() {
   gregorian.dateTime = result.date;
   gregorian.textContent = civilDate(result.date, { weekday: "long" }) + ", " +
     civilDate(result.date, { month: "long", day: "numeric", year: "numeric" });
-  byId("daily-heading-location").textContent = location.label;
-  byId("open-location").title = location.label;
+  renderLocation();
   const hijri = result.hijri;
   const month = document.createElement("i");
   month.textContent = hijri.month_name;
@@ -380,7 +380,7 @@ async function updateLocation(event) {
   errorStatus.textContent = "";
   try {
     const place = locationFields.read();
-    const moved = place.lat !== location.lat || place.lon !== location.lon;
+    const moved = place.lat !== location?.lat || place.lon !== location?.lon;
     if (!moved && place.label === location.label && result) {
       locationDialog.close();
       return;
@@ -403,6 +403,11 @@ function updateCalculation() {
   try {
     const settings = readSettings();
     const unchanged = JSON.stringify(settings) === JSON.stringify(appliedSettings);
+    if (!location) {
+      appliedSettings = settings;
+      saveOnLoad ||= !unchanged;
+      return true;
+    }
     if (unchanged && result && timeline.getAttribute("aria-busy") === "false") return true;
     return refresh({ settings, save: true, dialog: settingsDialog, errorStatus });
   } catch (error) {
@@ -445,14 +450,27 @@ gauge.addEventListener("focusin", (event) => {
 });
 gauge.addEventListener("focusout", (event) => highlightPrayerCards(event.relatedTarget));
 
-byId("open-location").addEventListener("click", () => {
-  locationFields.setLocation(location);
+function renderLocation() {
+  byId("daily-heading-location").textContent = location.label;
+  byId("open-location").title = location.label;
+  byId("location-notice").hidden = location !== defaultLocation && !location.savedFallback;
+  if (location === defaultLocation) {
+    byId("location-message").textContent = "Location unavailable. Showing Toronto as an example.";
+  } else if (location.savedFallback) {
+    byId("location-message").textContent = "Device location unavailable. Using your saved city, " + location.label + ".";
+  }
+}
+
+function openLocation() {
+  if (location) locationFields.setLocation(location);
   byId("location-error").textContent = "";
   locationDialog.showModal();
   const citySearch = locationControls.querySelector("[data-city]");
   citySearch.focus();
   citySearch.select();
-});
+}
+byId("open-location").addEventListener("click", openLocation);
+byId("choose-location").addEventListener("click", openLocation);
 locationControls.addEventListener("input", () => {
   byId("location-error").textContent = "";
 });
@@ -488,4 +506,13 @@ setInterval(() => {
   if (!selectedDate && isStale && timeline.getAttribute("aria-busy") === "false") refresh();
   else renderHero();
 }, 30000);
-refresh();
+locationFields.initial.then((place) => {
+  location = place ?? defaultLocation;
+  if (location.city && !saveOnLoad) {
+    // Only restore a city-specific Fajr end angle once the starting place is known.
+    applySettings(getPreferences().daily);
+    appliedSettings = readSettings();
+  }
+  renderLocation();
+  refresh({ save: saveOnLoad });
+});

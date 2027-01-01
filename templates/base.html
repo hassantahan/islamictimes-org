@@ -63,6 +63,12 @@
     <div class="privacy-box">
       <label class="checkbox-label"><input type="checkbox" id="preferences-enabled"> Remember settings</label>
       <p class="muted small">Saved in this browser.</p>
+      <label id="location-priority-setting" hidden>Location on page load
+        <select id="preference-location-priority">
+          <option value="device">Device location first</option>
+          <option value="city">Saved city first</option>
+        </select>
+      </label>
       <button class="text-button" id="clear-preferences" type="button" hidden>Clear saved settings</button>
       <p role="status" class="small preference-status" id="preference-status"></p>
     </div>

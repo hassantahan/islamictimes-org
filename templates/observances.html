@@ -6,10 +6,12 @@
 {% block content %}
   <div class="masthead">
     <h1>Islamic Calendar <em>2027</em></h1>
-    <button type="button" class="location-button" id="open-location" aria-haspopup="dialog" aria-label="Change location, Toronto, Canada">
-      <span id="location-name" class="control-label">Toronto, Canada</span><span class="location-chevron" aria-hidden="true"></span>
+    <button type="button" class="location-button" id="open-location" aria-haspopup="dialog">
+      <span id="location-name" class="control-label">Choose location</span><span class="location-chevron" aria-hidden="true"></span>
     </button>
   </div>
+  <p class="coverage-note" id="location-notice" role="status">Finding your location…</p>
+  <div id="calendar-content" hidden>
   <section class="toolbar" aria-label="Calendar settings">
     <div class="ruling-control">
       <span id="ruling-label">Moon-sighting ruling</span>
@@ -73,6 +75,7 @@
   <div class="observance-actions">
     <button type="button" id="subscribe-button" hidden>Subscribe (.ics)</button>
     <button type="button" id="about-button">About these dates</button>
+  </div>
   </div>
 
 <aside id="date-note" class="context-note" tabindex="-1" aria-labelledby="note-title" hidden>

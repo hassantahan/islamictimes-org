@@ -130,6 +130,7 @@ h2 { font-size: clamp(1.22rem, 2.25vw, 1.45rem); line-height: 1.24; letter-spaci
 .two-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .three-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .full-width { grid-column: 1 / -1; }
+.location-notice { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; padding-bottom: .8rem; }
 .location-fields { display: grid; gap: .55rem; min-width: 0; }
 .city-search { position: relative; }
 .city-results { max-height: 13rem; overflow: auto; list-style: none; margin: .25rem 0 0; padding: .2rem; border: 1px solid var(--control); border-radius: .35rem; background: var(--surface); }

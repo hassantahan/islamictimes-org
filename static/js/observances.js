@@ -1,4 +1,4 @@
-import { rememberCity, setupLocation } from "./shared/location.js";
+import { defaultLocation, rememberCity, setupLocation } from "./shared/location.js";
 import { formatTime } from "./shared/timetable.js";
 
 
@@ -10,12 +10,11 @@ const dayMs = 86400000;
 const monthName = new Intl.DateTimeFormat("en-CA", { month: "long", timeZone: "UTC" });
 const shortDate = new Intl.DateTimeFormat("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 const longDate = new Intl.DateTimeFormat("en-CA", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-const toronto = { label: "Toronto, Canada", lat: 43.653, lon: -79.383, city: "toronto" };
 const today = new Date();
 const initialDay = today.getFullYear() === year
   ? new Date(Date.UTC(year, today.getMonth(), today.getDate()))
   : new Date(Date.UTC(year, 0, 1));
-const state = { scholar: "sistani", anchor: initialDay, basis: "gregorian", view: "month", place: toronto };
+const state = { scholar: "sistani", anchor: initialDay, basis: "gregorian", view: "month", place: defaultLocation };
 const shortHijri = ["Muḥ.", "Ṣaf.", "Rab. I", "Rab. II", "Jum. I", "Jum. II",
   "Rajab", "Shaʿ.", "Ram.", "Shaww.", "Dhū Q.", "Dhū Ḥ."];
 
@@ -76,7 +75,7 @@ const occurrences = {};
 
 let locationForecast;
 let calendarRequest = 0;
-let liveCell = gridIndex(toronto.lat, toronto.lon);
+let liveCell = gridIndex(defaultLocation.lat, defaultLocation.lon);
 let liveEtag = null;
 
 function loadRegion(snapshot) {
@@ -371,6 +370,13 @@ function render() {
   byId("year-view").hidden = state.view !== "year";
   byId("year-view").dataset.basis = state.basis;
   const label = state.place.label;
+  calendarContent.hidden = false;
+  byId("location-notice").hidden = state.place !== defaultLocation && !state.place.savedFallback;
+  if (state.place === defaultLocation) {
+    byId("location-notice").textContent = "Showing Toronto as an example. Choose a location for local dates.";
+  } else if (state.place.savedFallback) {
+    byId("location-notice").textContent = "Device location unavailable. Using your saved city.";
+  }
   byId("location-name").textContent = label;
   byId("open-location").setAttribute("aria-label", "Change location, " + label);
   byId("ruling-status").textContent = "Showing the " + rules[state.scholar].label + " forecast for " + label + ".";
@@ -913,7 +919,8 @@ async function openPrayerTimes(anchor, date) {
 
 const locationDialog = byId("location-dialog");
 const locationForm = byId("location-form");
-const locationFields = setupLocation(locationForm, "toronto");
+const locationFields = setupLocation(locationForm);
+const calendarContent = byId("calendar-content");
 const locationError = byId("observance-location-error");
 const locationApply = locationForm.querySelector('button[type="submit"]');
 let changingLocation = false;
@@ -928,11 +935,12 @@ async function applyLocation(place) {
 }
 
 byId("open-location").addEventListener("click", () => {
-  locationFields.setLocation(state.place);
+  if (!calendarContent.hidden) locationFields.setLocation(state.place);
   locationError.textContent = "";
   locationDialog.showModal();
 });
 byId("close-location").addEventListener("click", () => locationDialog.close());
+locationForm.addEventListener("locationchange", () => { locationError.textContent = ""; });
 locationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (changingLocation) return;
@@ -951,13 +959,18 @@ locationForm.addEventListener("submit", async (event) => {
 });
 
 function refreshCurrentRegion() {
-  if (!changingLocation && !document.hidden) void refreshRegion();
+  if (!changingLocation && !document.hidden && !calendarContent.hidden) void refreshRegion();
 }
 
 loadRegion(data);
-render();
-const savedLocation = locationFields.read();
-if (savedLocation.city !== toronto.city) void applyLocation(savedLocation);
-else refreshCurrentRegion();
+locationFields.initial.then(async (place) => {
+  if (place) {
+    byId("location-notice").textContent = "Loading local dates…";
+    if (!await refreshRegion(place) && calendarContent.hidden) render();
+  } else {
+    render();
+    refreshCurrentRegion();
+  }
+});
 window.addEventListener("focus", refreshCurrentRegion);
 window.setInterval(refreshCurrentRegion, 60_000);

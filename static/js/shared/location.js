@@ -26,6 +26,8 @@ const CITIES = {
 };
 
 const featuredCities = Object.entries(CITIES).map(([city, place]) => ({ ...place, city }));
+// Keep the example separate from a city the visitor has explicitly chosen.
+export const defaultLocation = { ...CITIES.toronto, label: CITIES.toronto.label + " (default)" };
 const countries = new Intl.DisplayNames(["en"], { type: "region" });
 let cityIndex;
 
@@ -74,7 +76,7 @@ export function setMapLink(link, location) {
   link.hidden = false;
 }
 
-export function setupLocation(form, defaultCity = "") {
+export function setupLocation(form) {
   const input = form.querySelector("[data-city]");
   const list = form.querySelector("[data-city-results]");
   const searchStatus = form.querySelector("[data-city-status]");
@@ -83,11 +85,11 @@ export function setupLocation(form, defaultCity = "") {
   const details = form.querySelector("[data-coordinate-details]");
   const device = form.querySelector("[data-geolocate]");
   const status = form.querySelector("[data-location-status]");
-  let selected = savedCity() ?? featuredCities.find(({ city }) => city === defaultCity);
+  let selected = getPreferences().locationPriority === "city" ? savedCity() : undefined;
   let suggestions = [];
   let activeOption = -1;
   let searchGeneration = 0;
-  let locationGeneration = 0;
+  let pendingLookup;
   let debounce;
   let custom = false;
   let fromDevice = false;
@@ -116,16 +118,16 @@ export function setupLocation(form, defaultCity = "") {
   }
 
   function setLocation(place) {
-    locationGeneration += 1;
-    selected = place.city ? place : undefined;
-    custom = !selected;
-    fromDevice = custom && place.label === "Device location";
+    pendingLookup?.();
+    selected = place?.city ? place : undefined;
+    custom = !!place && place !== defaultLocation && !selected;
+    fromDevice = !!place?.device;
     input.value = selected?.label ?? "";
     lat.value = custom ? place.lat : "";
     lon.value = custom ? place.lon : "";
-    details.open = custom;
+    details.open = custom && !fromDevice;
     searchStatus.textContent = "";
-    status.textContent = "";
+    status.textContent = fromDevice ? "Using device location." : "";
     closeResults();
   }
 
@@ -174,10 +176,11 @@ export function setupLocation(form, defaultCity = "") {
     }
   }
 
-  function markCustom(deviceLocation = false) {
-    locationGeneration += 1;
+  function markCustom() {
+    pendingLookup?.();
     custom = true;
-    fromDevice = deviceLocation;
+    fromDevice = false;
+    status.textContent = "";
     input.value = "";
     searchStatus.textContent = "";
     closeResults();
@@ -185,7 +188,8 @@ export function setupLocation(form, defaultCity = "") {
   }
 
   input.addEventListener("input", () => {
-    locationGeneration += 1;
+    pendingLookup?.();
+    status.textContent = "";
     closeResults();
     searchStatus.textContent = "";
     debounce = setTimeout(search, 140);
@@ -212,38 +216,76 @@ export function setupLocation(form, defaultCity = "") {
       closeResults();
     }
   });
-  lat.addEventListener("input", () => markCustom());
-  lon.addEventListener("input", () => markCustom());
-  device.addEventListener("click", () => {
-    if (!navigator.geolocation) {
-      status.textContent = "Device location unavailable.";
-      return;
-    }
-    const generation = ++locationGeneration;
+  lat.addEventListener("input", markCustom);
+  lon.addEventListener("input", markCustom);
+
+  function locate() {
+    pendingLookup?.();
     device.disabled = true;
     status.textContent = "Locating…";
-    navigator.geolocation.getCurrentPosition(({ coords }) => {
-      if (generation === locationGeneration) {
-        lat.value = coords.latitude.toFixed(6);
-        lon.value = coords.longitude.toFixed(6);
-        markCustom(true);
+    return new Promise((resolve) => {
+      // Editing the picker settles the request immediately. The browser may still
+      // deliver a position later, even after a new lookup has started.
+      function finish(place, message = "") {
+        if (pendingLookup !== finish) return;
+        pendingLookup = undefined;
+        clearTimeout(timer);
+        device.disabled = false;
+        status.textContent = message;
+        if (place) {
+          setLocation(place);
+          form.dispatchEvent(new CustomEvent("locationchange", { detail: { coordinates: true } }));
+        }
+        resolve(place);
       }
-      status.textContent = "";
-      device.disabled = false;
-    }, () => {
-      status.textContent = generation === locationGeneration ? "Device location unavailable." : "";
-      device.disabled = false;
-    }, { timeout: 10000 });
-  });
+      pendingLookup = finish;
+      const unavailable = () => finish(null, "Device location unavailable. Choose a city or enter coordinates.");
+      // The browser's position timeout doesn't cover an unanswered permission prompt.
+      const timer = setTimeout(unavailable, 15000);
+      try {
+        if (!navigator.geolocation) return unavailable();
+        navigator.geolocation.getCurrentPosition((position) => {
+          const { latitude, longitude } = position?.coords ?? {};
+          if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+              !Number.isFinite(longitude) || Math.abs(longitude) > 180) return unavailable();
+          finish({
+            lat: Number(latitude.toFixed(6)), lon: Number(longitude.toFixed(6)),
+            label: "Device location", city: "", device: true,
+          });
+        }, unavailable, { timeout: 10000 });
+      } catch {
+        unavailable();
+      }
+    });
+  }
+
+  device.addEventListener("click", locate);
+
+  async function initialLocation() {
+    if (selected) return selected;
+    const place = await locate();
+    // Only a failed lookup returns null. A manual edit cancels it with undefined.
+    if (place !== null) return place;
+    const city = savedCity();
+    if (!city) return null;
+    setLocation(city);
+    status.textContent = "Device location unavailable. Using your saved city.";
+    return { ...city, savedFallback: true };
+  }
 
   return {
+    initial: initialLocation(),
     setLocation,
     read() {
+      if (pendingLookup) throw new Error("Waiting for device location…");
       if (input.value && selected && input.value === selected.label) return selected;
       if (input.value.trim()) throw new Error("Choose a city from the search results.");
       if (custom) {
         if (lat.value && lon.value && lat.validity.valid && lon.validity.valid) {
-          return { lat: lat.valueAsNumber, lon: lon.valueAsNumber, label: fromDevice ? "Device location" : "Custom coordinates", city: "" };
+          return {
+            lat: lat.valueAsNumber, lon: lon.valueAsNumber, city: "", device: fromDevice,
+            label: fromDevice ? "Device location" : "Custom coordinates",
+          };
         }
         throw new Error("Enter a valid latitude and longitude.");
       }

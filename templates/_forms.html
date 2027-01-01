@@ -7,14 +7,14 @@
     <ul class="city-results" data-city-results id="city-results" role="listbox" aria-label="Matching cities" hidden></ul>
     <p class="small muted status" data-city-status role="status"></p>
   </div>
+  <button class="button button-subtle" data-geolocate type="button">Use device location</button>
+  <p class="small muted status" data-location-status role="status"></p>
   <details class="coordinate-fields" data-coordinate-details>
     <summary>Coordinates</summary>
     <div class="fields two-fields">
       <label>Latitude <input data-latitude autocomplete="off" type="number" min="-90" max="90" step="any" placeholder="43.65"></label>
       <label>Longitude <input data-longitude autocomplete="off" type="number" min="-180" max="180" step="any" placeholder="−79.38"></label>
     </div>
-    <button class="button button-subtle" data-geolocate type="button">Use device location</button>
-    <p class="small muted" data-location-status role="status"></p>
     {% if map_link %}
     <a class="quiet-link small" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">Find coordinates on OpenStreetMap</a>
     {% endif %}

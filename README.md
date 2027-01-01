@@ -21,12 +21,14 @@ requirements. A source installation needs a C compiler.
 
 ## Prayer Times and privacy
 
-- Choose a city, coordinates, or device location. Device location requires a browser permission prompt and a secure context.
+- Prayer Times, Calendar, and Crescent try your device location first, then your saved city if the device is unavailable. Allow location access over HTTPS or on localhost to use your current coordinates. Crescent fills in the location for **Calculate**.
+- To start with a saved city, enable **Settings → Remember settings**, then choose **Saved city first** under **Location on page load**. This skips the device lookup whenever a city is saved. Using your device for one visit keeps your saved city and preference intact.
+- If neither location is available, Prayer Times and Calendar label Toronto as an example. Choose a city, enter coordinates, or retry **Use device location**.
 - Jaʿfarī (Leva Institute) is the default prayer calculation method. Choose Custom angles to override the Fajr, Maghrib, or ʿIshāʾ angles. Blank fields use the Jaʿfarī angle.
 - The daily timetable updates when its date, location, or calculation settings change. The date picker pairs each Gregorian date with its calculated civil Hijri date. The Hijri date can differ from local crescent-sighting announcements.
 - The Jaʿfarī and Tehran presets show the preferred windows for ʿAṣr and ʿIshāʾ as their main entries when available. The timeline shows prayer periods and preferred windows. Open a range for timing details or visit **Methodology** for calculation rules and sources.
 - **Remember settings** is off by default. When enabled, browser storage holds appearance, clock format, the selected city, and prayer settings. Custom and device coordinates are used only for the current visit. Users can turn saving off or clear saved data from Settings.
-- The daily schedule defaults to Toronto. The map uses coordinates rounded to two decimal places. OpenStreetMap receives tile requests and the site's origin. The location picker offers a city, coordinates, or device location.
+- The site uses the selected coordinates for calculations. The daily map uses coordinates rounded to two decimal places. OpenStreetMap receives tile requests and the site's origin.
 - City search runs in the browser using a bundled [GeoNames index](static/data/CITIES-LICENSE.md).
 
 ## Islamic Calendar 2027
@@ -86,6 +88,15 @@ The daily prayer schedule export remains an internal feature.
 
 ```bash
 python -m unittest discover -s tests -p 'test_*.py'
+```
+
+The optional browser tests simulate location and permissions in Chromium and route
+requests directly to the Flask test client.
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python -m unittest discover -s tests -p 'browser_*.py'
 ```
 
 ### Deployment
