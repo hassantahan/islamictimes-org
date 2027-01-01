@@ -263,18 +263,36 @@ def fold_ics(line):
     return b"\r\n".join(parts)
 
 
+def month_starts(scholar, calendar):
+    """Publish one marker per known month, independent of that month's observances."""
+    for row in calendar["forecasts"][scholar]:
+        if not row["start"]:
+            continue
+        month = row["month"]
+        name = calendar["hijriMonths"][month - 1]
+        yield {
+            "id": f"month-start-{month}", "hijriYear": row["year"],
+            "title": f"1 {name} {row['year']} AH",
+            "start": row["start"], "last": row["start"],
+            "confirmed": row["confirmed"], "confirmationSource": row["confirmationSource"],
+        }
+
+
 def calendar_feed(cell, scholar, calendar):
     version = calendar["versions"][scholar]
     name = "Islamic Calendar 2027 · " + SCHOLARS[scholar]
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Islamic Times//Hijri Observances 2027//EN",
              "CALSCALE:GREGORIAN", "X-WR-CALNAME:" + ics_text(name)]
-    for event in calendar["occurrences"][scholar]:
+    events = [*month_starts(scholar, calendar), *calendar["occurrences"][scholar]]
+    for event in sorted(events, key=lambda item: item["start"]):
         start, last = date.fromisoformat(event["start"]), date.fromisoformat(event["last"])
         if not (start < END and last >= FIRST):
             continue
         status = "CONFIRMED" if event["confirmed"] else "TENTATIVE"
         title = event["title"] + (" (after sunset)" if event.get("evening") else "")
-        description = [f"{event['hijriLabel']} {event['hijriYear']} AH."]
+        description = []
+        if "hijriLabel" in event:
+            description.append(f"{event['hijriLabel']} {event['hijriYear']} AH.")
         if event.get("evening"):
             description.append("Begins after local sunset.")
         if not event["confirmed"]:
