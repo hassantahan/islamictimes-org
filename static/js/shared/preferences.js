@@ -1,14 +1,18 @@
 import { onBackdropClick } from "./dialog.js";
+import { clearRecentLocation } from "./recent-location.js";
 
 const STORAGE_KEY = "islamic-times.preferences.v1";
 const DEFAULTS = {
   theme: "traditional", clock: "24", showTimeline: true, locationPriority: "device",
-  city: "", daily: null, calendar: null, profiles: [],
+  city: "", daily: null, calendar: null, observances: null, profiles: [],
 };
 
 function readSaved() {
   try {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return DEFAULTS;
+    const data = JSON.parse(raw);
+    if (data?.enabled === false) return null;
     return data?.version === 1 && data.values && typeof data.values === "object" ? data.values : null;
   } catch {
     return null;
@@ -24,6 +28,7 @@ function normalize(values) {
     city: typeof values.city === "string" || (values.city && typeof values.city === "object") ? values.city : "",
     daily: values.daily ?? null,
     calendar: values.calendar ?? null,
+    observances: values.observances ?? null,
     profiles: Array.isArray(values.profiles) ? values.profiles : [],
   };
 }
@@ -58,7 +63,7 @@ export function updatePreferences(changes) {
       else enabled = false; // Another tab may already have withdrawn consent.
     } catch {
       enabled = false;
-      try { localStorage.removeItem(STORAGE_KEY); } catch { /* Storage is unavailable. */ }
+      clearRecentLocation();
       reportStorageError();
     }
   }
@@ -97,7 +102,9 @@ function reportStorageError() {
 
 function stopSaving(reset) {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    // Remember the opt-out without retaining any of the visitor's settings.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, enabled: false }));
+    clearRecentLocation();
   } catch {
     reportStorageError();
     render();

@@ -2,6 +2,7 @@
 
 import json
 import os
+from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlsplit
 
@@ -14,6 +15,7 @@ from webapp.services.observances import cell_index
 ORIGIN = "https://islamictimes.test"
 POSITION = {"latitude": 48.858352, "longitude": 2.294477}
 PREFERENCES = "islamic-times.preferences.v1"
+RECENT = "islamic-times.recent-location.v1"
 
 
 class LocationTests(unittest.TestCase):
@@ -21,17 +23,19 @@ class LocationTests(unittest.TestCase):
     def setUpClass(cls):
         playwright = sync_playwright().start()
         cls.addClassCleanup(playwright.stop)
-        cls.browser = playwright.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
+        cls.chromium = playwright.chromium
+        cls.browser = cls.chromium.launch(channel=os.getenv("PLAYWRIGHT_CHANNEL"))
         cls.addClassCleanup(cls.browser.close)
         cls.client = create_app().test_client()
 
     def setUp(self):
-        self.page = self.browser.new_page(geolocation=POSITION, permissions=["geolocation"])
-        self.addCleanup(self.page.close)
+        context = self.browser.new_context(geolocation=POSITION, permissions=["geolocation"])
+        self.addCleanup(context.close)
+        self.page = context.new_page()
         self.posts = []
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self.page.route("**/*", self.serve)
+        context.route("**/*", self.serve)
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
@@ -51,7 +55,7 @@ class LocationTests(unittest.TestCase):
         route.fulfill(status=response.status_code, content_type=response.content_type, body=response.data)
         response.close()
 
-    def test_device_drives_first_schedule_and_map_without_saving_coordinates(self):
+    def test_device_drives_first_schedule_and_map_without_saving_precise_coordinates(self):
         self.page.goto(ORIGIN)
         expect(self.page.locator("#time-fajr")).not_to_have_text("—")
         expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
@@ -61,10 +65,14 @@ class LocationTests(unittest.TestCase):
         frame = self.page.locator("#daily-map-frame").get_attribute("src")
         self.assertIn("lat=48.86&lon=2.29", urlsplit(frame).fragment)
         self.page.click("#open-preferences")
-        self.page.check("#preferences-enabled")
+        expect(self.page.locator("#preferences-enabled")).to_be_checked()
+        self.page.select_option("#preference-clock", "12")
         saved = self.page.evaluate("key => localStorage.getItem(key)", PREFERENCES)
         self.assertEqual(json.loads(saved)["values"]["city"], "")
         self.assertNotIn("48.858352", saved)
+        recent = self.page.evaluate("key => JSON.parse(localStorage.getItem(key))", RECENT)
+        self.assertEqual((recent["lat"], recent["lon"]), (48.86, 2.29))
+        self.assertNotIn("48.858352", self.page.evaluate("JSON.stringify(localStorage)"))
 
     def test_calendar_subscription_uses_device_cell(self):
         self.page.goto(ORIGIN + "/calendar")
@@ -91,6 +99,11 @@ class LocationTests(unittest.TestCase):
         expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
         self.assertNotIn("fajr_fadilah_end_degrees", self.posts[0][1]["method"])
         self.page.context.set_geolocation({"latitude": -33.86, "longitude": 151.21})
+        self.page.evaluate("""key => {
+          const reading = JSON.parse(localStorage.getItem(key));
+          reading.timestamp -= 301000;
+          localStorage.setItem(key, JSON.stringify(reading));
+        }""", RECENT)
         self.page.reload()
         expect(self.page.locator("#time-fajr")).not_to_have_text("—")
         self.assertEqual(self.posts[-1][1]["lat"], -33.86)
@@ -101,6 +114,7 @@ class LocationTests(unittest.TestCase):
         expect(self.page.locator("#time-fajr")).not_to_have_text("—")
         expect(self.page.locator("#daily-heading-location")).to_have_text("London, United Kingdom")
         expect(self.page.locator("#location-message")).to_contain_text("saved city")
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
         self.assertEqual(self.posts[-1][1]["method"]["fajr_fadilah_end_degrees"], 10)
         self.page.goto(ORIGIN + "/visibilities")
         expect(self.page.locator("[data-city]")).to_have_value("London, United Kingdom")
@@ -137,15 +151,14 @@ class LocationTests(unittest.TestCase):
         self.page.click("#open-preferences")
         self.page.select_option("#preference-location-priority", "device")
         self.page.reload()
-        expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
-        self.assertEqual(self.page.evaluate("window.lookups"), 1)
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Recent device location")
+        self.assertEqual(self.page.evaluate("window.lookups"), 0)
 
     def test_city_first_without_a_city_and_clearing_saved_preferences(self):
         self.page.goto(ORIGIN + "/methodology")
         self.page.click("#open-preferences")
         priority = self.page.locator("#preference-location-priority")
-        expect(priority).to_be_hidden()
-        self.page.check("#preferences-enabled")
+        expect(priority).to_be_visible()
         self.page.select_option("#preference-location-priority", "city")
         self.page.goto(ORIGIN)
         expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
@@ -153,6 +166,12 @@ class LocationTests(unittest.TestCase):
         expect(priority).to_have_value("city")
         self.page.click("#clear-preferences")
         expect(priority).to_be_hidden()
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
+        self.page.reload()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
+        self.page.click("#open-preferences")
+        expect(self.page.locator("#preferences-enabled")).not_to_be_checked()
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
         self.page.check("#preferences-enabled")
         expect(priority).to_have_value("device")
 
@@ -164,7 +183,7 @@ class LocationTests(unittest.TestCase):
         self.page.click("#open-preferences")
         self.page.check("#preferences-enabled")
         self.page.select_option("#daily-method", "ISNA")
-        self.page.wait_for_function("""key => JSON.parse(localStorage.getItem(key)).values.daily?.name === 'ISNA'""",
+        self.page.wait_for_function("""key => JSON.parse(localStorage.getItem(key))?.values.daily?.name === 'ISNA'""",
                                     arg=PREFERENCES)
         self.assertEqual(self.page.evaluate("key => JSON.parse(localStorage.getItem(key)).values.city", PREFERENCES), "")
         self.page.click("#preferences .dialog-close")
@@ -191,6 +210,99 @@ class LocationTests(unittest.TestCase):
         self.page.click("#location-form button[type=submit]")
         expect(self.page.locator("#location-name")).to_have_text("Device location")
         expect(self.page.locator("#location-notice")).to_be_hidden()
+
+    def test_page_switches_and_new_tabs_skip_lookup_without_extending_expiry(self):
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        reading = self.page.evaluate("key => localStorage.getItem(key)", RECENT)
+        self.assertIsNotNone(reading)
+        self.page.context.add_init_script("""
+            window.lookups = [];
+            const locate = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+            navigator.geolocation.getCurrentPosition = (ok, fail, options) => {
+                window.lookups.push(options.maximumAge);
+                locate(ok, fail, options);
+            };
+        """)
+        self.page.goto(ORIGIN + "/calendar")
+        expect(self.page.locator("#location-name")).to_have_text("Recent device location")
+        self.assertEqual(self.page.evaluate("window.lookups"), [])
+        other = self.page.context.new_page()
+        other.goto(ORIGIN + "/visibilities")
+        expect(other.locator("[data-latitude]")).to_have_value("48.86")
+        self.assertEqual(other.evaluate("window.lookups"), [])
+        self.assertEqual(other.evaluate("key => localStorage.getItem(key)", RECENT), reading)
+        self.page.context.set_geolocation({"latitude": 51.501234, "longitude": -0.121234})
+        other.click("[data-geolocate]")
+        expect(other.locator("[data-latitude]")).to_have_value("51.501234")
+        self.assertEqual(other.evaluate("window.lookups"), [0])
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        self.assertEqual(self.posts[-1][1]["lat"], 51.5)
+        self.assertEqual(self.page.evaluate("window.lookups"), [])
+
+    def test_cache_does_not_move_a_visitor_into_another_calendar_cell(self):
+        self.page.context.set_geolocation({"latitude": 48.99991, "longitude": -1.00001})
+        self.page.goto(ORIGIN + "/calendar")
+        self.page.click("#subscribe-button")
+        cell = cell_index(48.99991, -1.00001)
+        expect(self.page.locator("#subscribe-url")).to_have_value(f"{ORIGIN}/calendar/2027/sistani/{cell}.ics")
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
+
+    def test_cache_requires_permission_check_and_does_not_override_manual_edits(self):
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        self.page.add_init_script("""
+            navigator.permissions.query = () => new Promise(resolve => window.answer = resolve);
+            navigator.geolocation.getCurrentPosition = () => { window.lookup = true; };
+        """)
+        self.page.goto(ORIGIN + "/visibilities")
+        self.page.wait_for_function("typeof window.answer === 'function'")
+        self.page.fill("[data-city]", "Dubai")
+        self.page.locator("[role=option]").first.click()
+        self.page.evaluate("() => window.answer({state:'granted'})")
+        expect(self.page.locator("[data-city]")).to_have_value("Dubai, United Arab Emirates")
+        self.assertFalse(self.page.evaluate("!!window.lookup"))
+
+    def test_storage_blocked_still_gets_device_location(self):
+        self.page.add_init_script("""Object.defineProperty(window, 'localStorage', {
+            get() { throw new DOMException('Blocked', 'SecurityError'); }
+        });""")
+        self.page.goto(ORIGIN)
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
+        self.page.click("#open-preferences")
+        expect(self.page.locator("#preferences-enabled")).not_to_be_checked()
+
+    def test_preferences_and_recent_location_survive_browser_restart(self):
+        def launch(profile):
+            context = self.chromium.launch_persistent_context(
+                profile, channel=os.getenv("PLAYWRIGHT_CHANNEL"), geolocation=POSITION, permissions=["geolocation"])
+            context.route("**/*", self.serve)
+            return context
+
+        with TemporaryDirectory() as profile:
+            with launch(profile) as first:
+                page = first.new_page()
+                page.goto(ORIGIN + "/calendar")
+                expect(page.locator("#location-name")).to_have_text("Device location")
+                page.click('[data-scholar="khamenei"]')
+                page.click('button[data-basis="hijri"]')
+                page.click('[data-view="year"]')
+                page.click("#open-preferences")
+                page.select_option("#preference-theme", "dark")
+                page.select_option("#preference-clock", "12")
+            with launch(profile) as second:
+                page = second.new_page()
+                page.add_init_script("navigator.geolocation.getCurrentPosition = () => { window.lookup = true; }")
+                page.goto(ORIGIN + "/calendar")
+                expect(page.locator("#location-name")).to_have_text("Recent device location")
+                self.assertFalse(page.evaluate("!!window.lookup"))
+                for selector in ('[data-scholar="khamenei"]', '[data-basis="hijri"]', '[data-view="year"]'):
+                    expect(page.locator("button" + selector)).to_have_attribute("aria-pressed", "true")
+                page.click("#open-preferences")
+                expect(page.locator("#preference-theme")).to_have_value("dark")
+                expect(page.locator("#preference-clock")).to_have_value("12")
 
     def test_late_device_result_cannot_replace_manual_coordinates(self):
         self.page.add_init_script("navigator.geolocation.getCurrentPosition = ok => window.located = ok")

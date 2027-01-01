@@ -1,4 +1,5 @@
 import { defaultLocation, rememberCity, setupLocation } from "./shared/location.js";
+import { getPreferences, updatePreferences } from "./shared/preferences.js";
 import { formatTime } from "./shared/timetable.js";
 
 
@@ -14,7 +15,6 @@ const today = new Date();
 const initialDay = today.getFullYear() === year
   ? new Date(Date.UTC(year, today.getMonth(), today.getDate()))
   : new Date(Date.UTC(year, 0, 1));
-const state = { scholar: "sistani", anchor: initialDay, basis: "gregorian", view: "month", place: defaultLocation };
 const shortHijri = ["Muḥ.", "Ṣaf.", "Rab. I", "Rab. II", "Jum. I", "Jum. II",
   "Rajab", "Shaʿ.", "Ram.", "Shaww.", "Dhū Q.", "Dhū Ḥ."];
 
@@ -68,6 +68,19 @@ function icon() {
 }
 
 const scholars = ["sistani", "khamenei", "fadlallah"];
+const savedView = getPreferences().observances;
+const state = {
+  scholar: scholars.includes(savedView?.scholar) ? savedView.scholar : "sistani",
+  basis: savedView?.basis === "hijri" ? "hijri" : "gregorian",
+  view: savedView?.view === "year" ? "year" : "month",
+  anchor: initialDay, place: defaultLocation,
+};
+
+function rememberView() {
+  const { scholar, basis, view } = state;
+  updatePreferences({ observances: { scholar, basis, view } });
+}
+
 const modelNames = ["Odeh", "Yallop", "Shaukat"];
 const gridIndex = (lat, lon) => Math.min(179, Math.floor(lat + 90)) * 360 + (Math.floor(lon + 180) % 360);
 const ranges = {};
@@ -774,6 +787,7 @@ for (const button of document.querySelectorAll("[data-scholar]")) {
   button.addEventListener("click", () => {
     const previous = visibleMonth();
     state.scholar = button.dataset.scholar;
+    rememberView();
     preserveHijriMonth(previous);
     render();
   });
@@ -781,6 +795,7 @@ for (const button of document.querySelectorAll("[data-scholar]")) {
 for (const button of document.querySelectorAll("[data-basis]")) {
   button.addEventListener("click", () => {
     state.basis = button.dataset.basis;
+    rememberView();
     highlight = null;
     monthPicker.open = false;
     render();
@@ -789,6 +804,7 @@ for (const button of document.querySelectorAll("[data-basis]")) {
 for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => {
     state.view = button.dataset.view;
+    rememberView();
     render();
   });
 }

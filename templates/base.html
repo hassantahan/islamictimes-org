@@ -7,6 +7,16 @@
   <title>{% block title %}Islamic Times{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='img/icons/favicon-32x32.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+  {% set modules = ['dialog', 'recent-location'] %}
+  {% if request.endpoint in ['pages.index', 'observances.page', 'pages.visibilities_page', 'calendar.calendar_page'] %}
+    {% set modules = modules + ['location', 'timetable'] %}
+  {% endif %}
+  {% if request.endpoint == 'pages.index' %}
+    {% set modules = modules + ['date-picker', 'day-gauge'] %}
+  {% endif %}
+  {% for module in modules %}
+  <link rel="modulepreload" href="{{ url_for('static', filename='js/shared/' ~ module ~ '.js') }}">
+  {% endfor %}
   <script type="module" src="{{ url_for('static', filename='js/shared/preferences.js') }}"></script>
   {% block head %}{% endblock %}
 </head>
@@ -62,7 +72,7 @@
     {% block display_settings %}{% endblock %}
     <div class="privacy-box">
       <label class="checkbox-label"><input type="checkbox" id="preferences-enabled"> Remember settings</label>
-      <p class="muted small">Saved in this browser.</p>
+      <p class="muted small">Keeps settings across visits in this browser. With location permission, the site can reuse an approximate position for up to 5 minutes.</p>
       <label id="location-priority-setting" hidden>Location on page load
         <select id="preference-location-priority">
           <option value="device">Device location first</option>
