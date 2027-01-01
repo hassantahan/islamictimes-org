@@ -33,7 +33,8 @@ requirements. A source installation needs a C compiler.
 
 **Calendar** offers Gregorian and Hijrī views, using precomputed visibility for one-degree
 location cells and the chosen scholar. **Subscribe (.ics)** gives a URL for that
-selection. The subscription shows updates when the calendar app refreshes.
+selection. Each Hijrī month starts with a separate all-day entry, even when
+another observance falls on the same day. Subscriptions update when the calendar app refreshes.
 A downloaded copy is a snapshot.
 
 Record applicable announcements in `webapp/data/observances/confirmations.json`. Each
