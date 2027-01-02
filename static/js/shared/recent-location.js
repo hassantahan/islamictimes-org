@@ -1,6 +1,7 @@
 // Keep device readings out of durable preferences. A cache hit never renews the age.
 const KEY = "islamic-times.recent-location.v1";
-const MAX_AGE = 5 * 60_000;
+const REFRESH_AFTER = 5 * 60_000;
+const MAX_AGE = 7 * 24 * 60 * 60_000;
 let expiryTimer;
 
 export function clearRecentLocation() {
@@ -20,7 +21,7 @@ function currentReading() {
       // Recheck the timestamp at expiry in case another tab has refreshed it.
       clearTimeout(expiryTimer);
       expiryTimer = setTimeout(currentReading, MAX_AGE - age);
-      return { lat, lon };
+      return { lat, lon, timestamp, needsRefresh: age >= REFRESH_AFTER };
     }
   } catch { /* Ignore invalid or inaccessible data. */ }
   clearRecentLocation();

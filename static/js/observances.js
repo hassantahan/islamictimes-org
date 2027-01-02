@@ -384,8 +384,10 @@ function render() {
   byId("year-view").dataset.basis = state.basis;
   const label = state.place.label;
   calendarContent.hidden = false;
-  byId("location-notice").hidden = state.place !== defaultLocation && !state.place.savedFallback;
-  if (state.place === defaultLocation) {
+  byId("location-notice").hidden = state.place !== defaultLocation && !state.place.savedFallback && !state.place.notice;
+  if (state.place.notice) {
+    byId("location-notice").textContent = state.place.notice;
+  } else if (state.place === defaultLocation) {
     byId("location-notice").textContent = "Showing Toronto as an example. Choose a location for local dates.";
   } else if (state.place.savedFallback) {
     byId("location-notice").textContent = "Device location unavailable. Using your saved city.";
@@ -408,6 +410,7 @@ function render() {
   notice.textContent = missingMonth ? "No complete Hijrī months could be calculated for this location."
     : someDatesUnavailable ? "This forecast could not establish one or more Hijrī month starts for this location." : "";
   byId("subscribe-button").hidden = liveCell !== gridIndex(state.place.lat, state.place.lon);
+  if (byId("subscribe-dialog").open) updateSubscription();
   renderNotable();
   if (state.view === "month") renderMonth(month, months);
   else renderYear(months);
@@ -831,13 +834,16 @@ window.addEventListener("scroll", () => { if (!note.hidden) positionNote(); }, {
 byId("close-note").addEventListener("click", () => closeNote(true));
 byId("about-dialog").querySelector(".dialog-close").addEventListener("click", () => byId("about-dialog").close());
 byId("about-button").addEventListener("click", openAbout);
-byId("subscribe-button").addEventListener("click", () => {
+function updateSubscription() {
   const url = subscriptionUrl();
   byId("subscribe-scope").textContent = rules[state.scholar].label + " · " + state.place.label;
   byId("subscribe-url").value = url.href;
   url.searchParams.set("download", "");
   byId("download-subscription").href = url.href;
   byId("copy-status").textContent = "";
+}
+byId("subscribe-button").addEventListener("click", () => {
+  updateSubscription();
   byId("subscribe-dialog").showModal();
 });
 byId("subscribe-dialog").querySelector(".dialog-close").addEventListener("click", () => byId("subscribe-dialog").close());
@@ -939,16 +945,7 @@ const locationFields = setupLocation(locationForm);
 const calendarContent = byId("calendar-content");
 const locationError = byId("observance-location-error");
 const locationApply = locationForm.querySelector('button[type="submit"]');
-let changingLocation = false;
-
-async function applyLocation(place) {
-  changingLocation = true;
-  try {
-    return await refreshRegion(place);
-  } finally {
-    changingLocation = false;
-  }
-}
+let loadingPlace;
 
 byId("open-location").addEventListener("click", () => {
   if (!calendarContent.hidden) locationFields.setLocation(state.place);
@@ -956,15 +953,27 @@ byId("open-location").addEventListener("click", () => {
   locationDialog.showModal();
 });
 byId("close-location").addEventListener("click", () => locationDialog.close());
-locationForm.addEventListener("locationchange", () => { locationError.textContent = ""; });
+locationForm.addEventListener("locationchange", ({ detail }) => {
+  locationError.textContent = "";
+  const { previous, place } = detail;
+  if (!previous || (state.place !== previous && loadingPlace !== previous)) return;
+  if (state.place === previous && gridIndex(place.lat, place.lon) === liveCell) {
+    // The calendar is identical within a cell. Prayer popovers use the new coordinates.
+    calendarRequest += 1;
+    state.place = place;
+    render();
+  } else {
+    loadLocation(place);
+  }
+});
 locationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (changingLocation) return;
+  if (locationApply.disabled) return;
   locationError.textContent = "";
   locationApply.disabled = true;
   try {
     const place = locationFields.read();
-    if (!await applyLocation(place)) throw new Error("The calendar couldn’t load for this location. Try again.");
+    if (!await refreshRegion(place)) throw new Error("The calendar couldn’t load for this location. Try again.");
     rememberCity(place);
     if (locationDialog.open) locationDialog.close();
   } catch (error) {
@@ -975,18 +984,24 @@ locationForm.addEventListener("submit", async (event) => {
 });
 
 function refreshCurrentRegion() {
-  if (!changingLocation && !document.hidden && !calendarContent.hidden) void refreshRegion();
+  if (!locationApply.disabled && !loadingPlace && !document.hidden && !calendarContent.hidden) void refreshRegion();
 }
 
-loadRegion(data);
-locationFields.initial.then(async (place) => {
+async function loadLocation(place) {
   if (place) {
-    byId("location-notice").textContent = "Loading local dates…";
-    if (!await refreshRegion(place) && calendarContent.hidden) render();
+    loadingPlace = place;
+    if (calendarContent.hidden) byId("location-notice").textContent = "Loading local dates…";
+    const loaded = await refreshRegion(place);
+    if (loadingPlace !== place) return;
+    loadingPlace = undefined;
+    if (!loaded && calendarContent.hidden) render();
   } else {
     render();
     refreshCurrentRegion();
   }
-});
+}
+
+loadRegion(data);
+locationFields.initial.then(loadLocation);
 window.addEventListener("focus", refreshCurrentRegion);
 window.setInterval(refreshCurrentRegion, 60_000);

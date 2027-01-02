@@ -115,6 +115,12 @@ function selectionChanged() {
 }
 month.addEventListener("change", selectionChanged);
 year.addEventListener("change", selectionChanged);
+form.addEventListener("locationchange", ({ detail }) => {
+  if (detail.previous && selectedLocation === detail.previous) {
+    selectedLocation = detail.place;
+    forecast(selectedLocation);
+  }
+});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   try {

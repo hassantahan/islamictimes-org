@@ -35,6 +35,7 @@ let calculationTimer;
 let countdownTimer;
 const adjacentDays = new Map();
 let activeRequest;
+let positionUpdate;
 
 function syncCalculationOptions() {
   const shiaPreset = SHIA_PRESETS.has(method.value);
@@ -369,6 +370,7 @@ async function refresh({ place = location, settings = appliedSettings, date = se
     if (activeRequest === request) {
       timeline.setAttribute("aria-busy", "false");
       if (request.signal.aborted || (dialog && !dialog.open)) status.textContent = "";
+      applyPositionUpdate();
     }
   }
 }
@@ -453,8 +455,10 @@ gauge.addEventListener("focusout", (event) => highlightPrayerCards(event.related
 function renderLocation() {
   byId("daily-heading-location").textContent = location.label;
   byId("open-location").title = location.label;
-  byId("location-notice").hidden = location !== defaultLocation && !location.savedFallback;
-  if (location === defaultLocation) {
+  byId("location-notice").hidden = location !== defaultLocation && !location.savedFallback && !location.notice;
+  if (location.notice) {
+    byId("location-message").textContent = location.notice;
+  } else if (location === defaultLocation) {
     byId("location-message").textContent = "Location unavailable. Showing Toronto as an example.";
   } else if (location.savedFallback) {
     byId("location-message").textContent = "Device location unavailable. Using your saved city, " + location.label + ".";
@@ -474,8 +478,30 @@ byId("choose-location").addEventListener("click", openLocation);
 locationControls.addEventListener("input", () => {
   byId("location-error").textContent = "";
 });
-locationControls.addEventListener("locationchange", () => {
+// Let an in-flight date or settings change finish before recalculating for a move.
+function applyPositionUpdate() {
+  if (!positionUpdate || timeline.getAttribute("aria-busy") === "true") return;
+  const { previous, place } = positionUpdate;
+  positionUpdate = null;
+  if (location !== previous || locationDialog.open) return;
+  const moved = previous.lat !== place.lat || previous.lon !== place.lon;
+  if (!moved && result) {
+    location = place;
+    renderLocation();
+    return;
+  }
+  const settings = moved ? { ...appliedSettings, fajr_fadilah_end_degrees: undefined } : appliedSettings;
+  refresh({ place, settings }).then((updated) => {
+    if (updated && moved) fajrEnd.value = "";
+  });
+}
+
+locationControls.addEventListener("locationchange", ({ detail }) => {
   byId("location-error").textContent = "";
+  if (detail.previous) {
+    positionUpdate = detail;
+    applyPositionUpdate();
+  }
 });
 locationForm.addEventListener("submit", updateLocation);
 onBackdropClick(locationDialog, () => locationForm.requestSubmit());

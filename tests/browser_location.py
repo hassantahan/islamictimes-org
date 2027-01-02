@@ -105,6 +105,7 @@ class LocationTests(unittest.TestCase):
           localStorage.setItem(key, JSON.stringify(reading));
         }""", RECENT)
         self.page.reload()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
         expect(self.page.locator("#time-fajr")).not_to_have_text("—")
         self.assertEqual(self.posts[-1][1]["lat"], -33.86)
 
@@ -240,6 +241,101 @@ class LocationTests(unittest.TestCase):
         expect(self.page.locator("#time-fajr")).not_to_have_text("—")
         self.assertEqual(self.posts[-1][1]["lat"], 51.5)
         self.assertEqual(self.page.evaluate("window.lookups"), [])
+
+    def return_with_old_location(self, path="/", age_seconds=6 * 86400):
+        self.page.goto(ORIGIN + "/methodology")
+        self.page.evaluate("""([key, age]) => localStorage.setItem(key, JSON.stringify({
+            lat: 48.86, lon: 2.29, timestamp: Date.now() - age * 1000
+        }))""", [RECENT, age_seconds])
+        self.page.add_init_script("""
+            navigator.geolocation.getCurrentPosition = (success, fail, options) => {
+                window.lookup = {success, fail, options};
+            };
+        """)
+        self.page.goto(ORIGIN + path)
+        self.page.wait_for_function("!!window.lookup", timeout=5000)
+
+    def finish_move(self):
+        self.page.evaluate("""() => window.lookup.success({
+            coords: {latitude: -33.868815, longitude: 151.209295}, timestamp: Date.now()
+        })""")
+
+    def test_six_day_reading_shows_prayers_before_background_update(self):
+        self.return_with_old_location()
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        expect(self.page.locator("#location-message")).to_contain_text("last known location")
+        self.assertEqual(self.posts[0][1]["lat"], 48.86)
+        self.assertEqual(self.page.evaluate("window.lookup.options.maximumAge"), 0)
+        self.finish_move()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Device location")
+        expect(self.page.locator("#location-notice")).to_be_hidden()
+        self.assertEqual(self.posts[-1][1]["lat"], -33.868815)
+        self.assertIn("lat=-33.87&lon=151.21", self.page.locator("#daily-map-frame").get_attribute("src"))
+        self.page.reload()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Recent device location")
+        self.assertFalse(self.page.evaluate("!!window.lookup"))
+
+    def test_seven_day_reading_is_discarded_before_render(self):
+        self.return_with_old_location(age_seconds=7 * 86400)
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
+        self.assertEqual(self.posts, [])
+        self.finish_move()
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        self.assertEqual(self.posts[0][1]["lat"], -33.868815)
+
+    def test_failed_background_check_keeps_timestamp_without_renewing_it(self):
+        self.return_with_old_location(age_seconds=301)
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        reading = self.page.evaluate("key => localStorage.getItem(key)", RECENT)
+        self.page.evaluate("() => window.lookup.fail({code: 3})")
+        expect(self.page.locator("#location-notice")).to_be_visible()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Last known location")
+        self.assertEqual(self.page.evaluate("key => localStorage.getItem(key)", RECENT), reading)
+
+    def test_background_check_in_same_cell_keeps_calendar_and_updates_prayer_position(self):
+        regions = []
+        self.page.on("request", lambda req: regions.append(req.url) if "/api/islamic-calendar/" in req.url else None)
+        self.return_with_old_location("/calendar")
+        expect(self.page.locator("#location-name")).to_have_text("Last known location")
+        self.page.evaluate("coords => window.lookup.success({coords, timestamp: Date.now()})", POSITION)
+        expect(self.page.locator("#location-name")).to_have_text("Device location")
+        self.assertEqual(len(regions), 1)
+        self.page.locator(".prayer-button").first.click()
+        expect(self.page.locator(".prayer-list")).to_be_visible()
+        self.assertEqual(self.posts[-1][1]["lat"], POSITION["latitude"])
+
+    def test_background_move_updates_open_subscription_and_crescent_forecast(self):
+        self.return_with_old_location("/calendar")
+        self.page.click("#subscribe-button")
+        url = self.page.locator("#subscribe-url")
+        expect(url).to_have_value(f"{ORIGIN}/calendar/2027/sistani/{cell_index(48.86, 2.29)}.ics")
+        self.finish_move()
+        expect(url).to_have_value(f"{ORIGIN}/calendar/2027/sistani/{cell_index(-33.868815, 151.209295)}.ics")
+        expect(self.page.locator("#location-notice")).to_be_hidden()
+        self.return_with_old_location("/visibilities")
+        expect(self.page.locator("#month-select")).to_be_enabled()
+        self.page.click("#visibility-form button[type=submit]")
+        expect(self.page.locator("#visibility-status")).to_have_text("Last known location")
+        self.finish_move()
+        expect(self.page.locator("#visibility-status")).to_have_text("Device location")
+        self.assertEqual(self.posts[-1][1]["lat"], -33.868815)
+
+    def test_background_check_respects_manual_city_and_clearing_settings(self):
+        self.return_with_old_location()
+        expect(self.page.locator("#time-fajr")).not_to_have_text("—")
+        self.page.click("#open-location")
+        self.page.fill("[data-city]", "Dubai")
+        self.page.locator("[role=option]").first.click()
+        self.page.click("#location-apply")
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Dubai, United Arab Emirates")
+        self.finish_move()
+        expect(self.page.locator("#daily-heading-location")).to_have_text("Dubai, United Arab Emirates")
+        self.assertEqual(self.page.evaluate("key => JSON.parse(localStorage.getItem(key)).lat", RECENT), 48.86)
+        self.return_with_old_location()
+        self.page.click("#open-preferences")
+        self.page.click("#clear-preferences")
+        self.finish_move()
+        self.assertIsNone(self.page.evaluate("key => localStorage.getItem(key)", RECENT))
 
     def test_cache_does_not_move_a_visitor_into_another_calendar_cell(self):
         self.page.context.set_geolocation({"latitude": 48.99991, "longitude": -1.00001})

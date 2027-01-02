@@ -77,6 +77,41 @@ export function setMapLink(link, location) {
   link.hidden = false;
 }
 
+async function requestPosition(maximumAge = 0) {
+  try {
+    return await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000, maximumAge });
+    });
+  } catch (error) {
+    if (error?.code === 1) clearRecentLocation();
+    return null;
+  }
+}
+
+function deviceLocation(position) {
+  const { latitude, longitude } = position?.coords ?? {};
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  if (remembersPreferences()) saveRecentLocation(position);
+  return {
+    lat: Number(latitude.toFixed(6)), lon: Number(longitude.toFixed(6)),
+    label: "Device location", city: "", device: true,
+  };
+}
+
+function cachedLocation(reading) {
+  const place = {
+    lat: reading.lat, lon: reading.lon, label: "Recent device location", city: "",
+    device: true, recent: true, needsRefresh: reading.needsRefresh,
+  };
+  if (reading.needsRefresh) {
+    const time = new Date(reading.timestamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    place.label = "Last known location";
+    place.notice = "Using your last known location from " + time + ".";
+  }
+  return place;
+}
+
 export function setupLocation(form) {
   const input = form.querySelector("[data-city]");
   const list = form.querySelector("[data-city-results]");
@@ -91,6 +126,7 @@ export function setupLocation(form) {
   let activeOption = -1;
   let searchGeneration = 0;
   let pendingLookup;
+  let revision = 0;
   let debounce;
   let custom = false;
   let devicePlace;
@@ -118,8 +154,13 @@ export function setupLocation(form) {
     setActive(-1);
   }
 
-  function setLocation(place) {
+  function cancelLookup() {
+    revision += 1;
     pendingLookup?.();
+  }
+
+  function setLocation(place) {
+    cancelLookup();
     selected = place?.city ? place : undefined;
     custom = !!place && place !== defaultLocation && !selected;
     devicePlace = place?.device ? place : undefined;
@@ -128,8 +169,10 @@ export function setupLocation(form) {
     lon.value = custom ? place.lon : "";
     details.open = custom && !devicePlace;
     searchStatus.textContent = "";
-    status.textContent = devicePlace?.recent ? "Using an approximate location. Select “Use device location” to refresh."
-      : devicePlace ? "Using device location." : "";
+    status.textContent = devicePlace ? "Using device location." : "";
+    if (devicePlace?.recent) {
+      status.textContent = devicePlace.notice || "Using an approximate location. Select “Use device location” to refresh.";
+    }
     closeResults();
   }
 
@@ -179,7 +222,7 @@ export function setupLocation(form) {
   }
 
   function markCustom() {
-    pendingLookup?.();
+    cancelLookup();
     custom = true;
     devicePlace = undefined;
     status.textContent = "";
@@ -190,7 +233,7 @@ export function setupLocation(form) {
   }
 
   input.addEventListener("input", () => {
-    pendingLookup?.();
+    cancelLookup();
     status.textContent = "";
     closeResults();
     searchStatus.textContent = "";
@@ -222,7 +265,7 @@ export function setupLocation(form) {
   lon.addEventListener("input", markCustom);
 
   function locate(automatic = false) {
-    pendingLookup?.();
+    cancelLookup();
     device.disabled = true;
     status.textContent = "Locating…";
     return new Promise((resolve) => {
@@ -242,34 +285,25 @@ export function setupLocation(form) {
       }
       pendingLookup = finish;
       const unavailable = () => finish(null, "Device location unavailable. Choose a city or enter coordinates.");
-      // The browser's position timeout doesn't cover an unanswered permission prompt.
+      // The browser timeout doesn't cover a pending permission check or prompt.
       const timer = setTimeout(unavailable, 15000);
-      async function requestPosition() {
+      async function lookup() {
         if (!navigator.geolocation) return unavailable();
         if (automatic && remembersPreferences()) {
           const cached = await recentLocation();
           if (pendingLookup !== finish) return;
           if (cached && remembersPreferences()) {
-            finish({ ...cached, label: "Recent device location", city: "", device: true, recent: true });
+            finish(cachedLocation(cached));
             return;
           }
         }
-        navigator.geolocation.getCurrentPosition((position) => {
-          if (pendingLookup !== finish) return;
-          const { latitude, longitude } = position?.coords ?? {};
-          if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
-              !Number.isFinite(longitude) || Math.abs(longitude) > 180) return unavailable();
-          if (remembersPreferences()) saveRecentLocation(position);
-          finish({
-            lat: Number(latitude.toFixed(6)), lon: Number(longitude.toFixed(6)),
-            label: "Device location", city: "", device: true,
-          });
-        }, (error) => {
-          if (error?.code === 1 && pendingLookup === finish) clearRecentLocation();
-          unavailable();
-        }, { timeout: 10000, maximumAge: automatic && remembersPreferences() ? 60_000 : 0 });
+        const position = await requestPosition(automatic && remembersPreferences() ? 60_000 : 0);
+        if (pendingLookup !== finish) return;
+        const place = deviceLocation(position);
+        if (place) finish(place);
+        else unavailable();
       }
-      requestPosition().catch(unavailable);
+      lookup().catch(unavailable);
     });
   }
 
@@ -287,8 +321,22 @@ export function setupLocation(form) {
     return { ...city, savedFallback: true };
   }
 
+  // The first result is usable while the browser checks for a move. Never let
+  // a late result replace a manual edit, a newer lookup or a storage opt-out.
+  const initial = initialLocation();
+  initial.then(async (previous) => {
+    if (!previous?.needsRefresh) return;
+    const started = revision;
+    const position = await requestPosition();
+    if (revision !== started || !remembersPreferences()) return;
+    const place = deviceLocation(position);
+    if (!place) return;
+    setLocation(place);
+    form.dispatchEvent(new CustomEvent("locationchange", { detail: { coordinates: true, previous, place } }));
+  });
+
   return {
-    initial: initialLocation(),
+    initial,
     setLocation,
     read() {
       if (pendingLookup) throw new Error("Waiting for device location…");
